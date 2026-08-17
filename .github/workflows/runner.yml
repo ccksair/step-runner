@@ -1,0 +1,93 @@
+name: Step Runner
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+    inputs:
+      account_id:
+        description: '步数账号ID'
+        required: false
+        default: ''
+      run_meituan:
+        description: '美团领券: 1=强制'
+        required: false
+        default: '0'
+      mt_channel:
+        description: '美团渠道: la/eds/all'
+        required: false
+        default: 'all'
+
+jobs:
+  steps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests httpx
+      - name: Generate config
+        run: python code/terraform/00-preface/hello-world/inject_config.py
+        env:
+          USERS_CONFIG: ${{ secrets.USERS_CONFIG }}
+          STEP_ACCOUNTS: ${{ secrets.STEP_ACCOUNTS }}
+          MEITUAN_CONFIG: ${{ secrets.MEITUAN_CONFIG }}
+          PUSH_ON_SUCCESS: ${{ secrets.PUSH_ON_SUCCESS }}
+          PUSH_ON_FAIL: ${{ secrets.PUSH_ON_FAIL }}
+      - name: Run step sync
+        run: python code/terraform/00-preface/hello-world/bushu.py ${{ inputs.account_id }}
+        env:
+          MI_PUSHPLUS_TOKEN: ${{ secrets.MI_PUSHPLUS_TOKEN }}
+          MI_SENDKEY: ${{ secrets.MI_SENDKEY }}
+      - name: Push result to step-sync
+        run: |
+          git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/ccksair/step-sync.git" target-repo
+          cp -f last_run.json run_history.json target-repo/ 2>/dev/null || true
+          cd target-repo
+          git config user.name "step-sync-bot"
+          git config user.email "actions@github.com"
+          git add last_run.json run_history.json
+          if git diff --cached --quiet; then
+            echo "no changes to commit"
+          else
+            git commit -m "chore: update step results [skip ci]"
+            git push
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+
+  meituan:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests httpx
+      - name: Generate config
+        run: python code/terraform/00-preface/hello-world/inject_config.py
+        env:
+          USERS_CONFIG: ${{ secrets.USERS_CONFIG }}
+          MEITUAN_CONFIG: ${{ secrets.MEITUAN_CONFIG }}
+          PUSH_ON_SUCCESS: ${{ secrets.PUSH_ON_SUCCESS }}
+          PUSH_ON_FAIL: ${{ secrets.PUSH_ON_FAIL }}
+      - name: Run meituan claim
+        run: python code/terraform/00-preface/hello-world/meituan_claim.py --channel ${{ inputs.mt_channel }}
+      - name: Push result to step-sync
+        run: |
+          git clone --depth 1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/ccksair/step-sync.git" target-repo
+          cp -f last_run.json run_history.json meituan_result.json target-repo/ 2>/dev/null || true
+          cd target-repo
+          git config user.name "step-sync-bot"
+          git config user.email "actions@github.com"
+          git add last_run.json run_history.json meituan_result.json
+          if git diff --cached --quiet; then
+            echo "no changes to commit"
+          else
+            git commit -m "chore: update meituan results [skip ci]"
+            git push
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
