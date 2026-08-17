@@ -112,3 +112,47 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           TARGET_REPO: ${{ secrets.TARGET_REPO }}
+
+  auth:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.la_action != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "$DEPLOY_KEY" | base64 -d > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=~/.ssh/known_hosts"
+          git clone --depth 1 --branch main "$TARGET_REPO" work-repo 2>&1 | tail -5
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          TARGET_REPO: ${{ secrets.TARGET_REPO }}
+      - name: Run auth
+        working-directory: work-repo
+        run: |
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          LA_USERNAME="${{ inputs.la_username }}" node "$GITHUB_WORKSPACE/code/terraform/00-preface/hello-world/auth.js" "${{ inputs.la_action }}"
+        env:
+          LA_USERNAME: ${{ inputs.la_username }}
+      - name: Publish auth result
+        if: always()
+        working-directory: work-repo
+        run: |
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          git config user.name "ccksair"
+          git config user.email "ccksair@users.noreply.github.com"
+          git add la_session.json config.json
+          if git diff --cached --quiet; then
+            echo "no changes to commit"
+          else
+            git commit -m "chore: update auth [skip ci]"
+            git push
+          fi
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          TARGET_REPO: ${{ secrets.TARGET_REPO }}
