@@ -1,14 +1,14 @@
 # -*- coding: UTF-8 -*-
-"""从 GitHub Secrets 生成 config.json（运行于公共仓库 step-runner 的 Actions 中）。
+"""Generate config.json from environment variables (CI helper).
 
 Secrets:
-  USERS_CONFIG    - 登录用户列表 JSON（数组）
-  STEP_ACCOUNTS   - 步数账号配置 JSON（数组）
-  MEITUAN_CONFIG  - 美团配置 JSON（对象，含 users 等）
-  PUSH_ON_SUCCESS - 成功推送开关
-  PUSH_ON_FAIL    - 失败推送开关
+  USERS_CONFIG    - list of users (JSON array)
+  STEP_ACCOUNTS   - account config (JSON array)
+  MEITUAN_CONFIG  - deployment config (JSON object)
+  PUSH_ON_SUCCESS - push flag
+  PUSH_ON_FAIL    - push flag
 
-输出: 仓库根目录 config.json（bushu.py/meituan_claim.py 默认从该路径读取）
+Output: config.json in repo root (read by validate.py / deploy.py)
 """
 import json
 import os
@@ -23,7 +23,7 @@ def _load_env(name):
     try:
         return json.loads(v)
     except Exception as e:
-        print(f"[inject] WARN {name} 不是合法 JSON: {e}")
+        print(f"[inject] WARN {name} invalid JSON: {e}")
         return None
 
 
@@ -50,7 +50,7 @@ def main():
     with open(OUT, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)
 
-    print(f"[inject] config.json 已生成: users={len(cfg.get('users', []))}, "
+    print(f"[inject] config.json generated: users={len(cfg.get('users', []))}, "
           f"accounts={len(cfg.get('accounts', []))}, "
           f"meituan_users={len((cfg.get('meituan') or {}).get('users', []))}")
 

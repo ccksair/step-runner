@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 /**
- * LA (Living Assistant) 扫码认证脚本 - 可在 GitHub Actions 运行
- * 
- * 用法:
- *   node la_auth.js get-code           # 生成二维码链接, 写 la_session.json + 输出 shortLink
- *   node la_auth.js check [--timeout N]  # 轮询 check, 拿 token 写 config.json (meituan.users[].la_token)
- *   node la_auth.js status             # 查看当前 session 状态
- * 
- * 流程: get-code → 前端显示二维码 → 用户扫码 → check 轮询 → token 写入 config.json
+ * Auth helper for the hello-world example.
+ *
+ * Usage:
+ *   node auth.js get-code           # generate a QR code link, write session state
+ *   node auth.js check [--timeout N]  # poll until authorized, update config.json
+ *   node auth.js status             # show current session state
  */
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-// 直接用 vendor cliguard.js 签名（仓库内自带）
+// Use the vendored cliguard.js signer (in-repo)
 const cliguard = require('./vendor/cliguard.js');
 
 const BASE = 'https://passport.meituan.com';
@@ -43,7 +41,7 @@ async function signedFetch(url, method = 'GET', body = null) {
 
 async function getCode() {
   const verifier = crypto.randomBytes(32).toString('hex');
-  // 关键: code_challenge 必须用 hex 编码(与 pt-passport CLI 一致), base64url 会导致 check 101269
+  // Note: code_challenge must be hex-encoded (matches pt-passport CLI); base64url fails with 101269
   const challenge = crypto.createHash('sha256').update(verifier).digest('hex');
   const url = `${BASE}/api/account/userauth/code?client_id=${CLIENT_ID}&code_challenge=${challenge}`;
   const j = await signedFetch(url);
@@ -76,13 +74,13 @@ async function check(timeoutSec = 120, intervalSec = 5) {
     const j = await signedFetch(url);
     const code = j.code !== undefined ? j.code : (j.error && j.error.code);
     if (code === 101269) {
-      // 凭证信息错误 - 可能 auth_code 过期或签名无效
+      // Credential error - auth_code may be expired or signature invalid
       last = { code: 101269, msg: 'credential error' };
       break;
     }
     if (j.data && j.data.token) {
       const token = j.data.token;
-      // 写入 config.json meituan.users[].la_token (按 username, 默认 xing)
+      // Write token into config.json (keyed by username, default xing)
       const username = process.env.LA_USERNAME || s.username || 'xing';
       const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8'));
       if (!cfg.meituan) cfg.meituan = { users: [], channels: [] };
@@ -94,15 +92,15 @@ async function check(timeoutSec = 120, intervalSec = 5) {
       log(JSON.stringify({ ok: true, token: token.slice(0, 30) + '...', username }));
       return;
     }
-    // 等待中（authStatus=1）或其它状态 - 记录后继续轮询
+    // Waiting (authStatus=1) or other states - record and keep polling
     const authStatus = j.data && j.data.authStatus;
     const msg = j.message || (j.error && j.error.message) || (authStatus !== undefined ? ('waiting, authStatus=' + authStatus) : JSON.stringify(j).slice(0, 200));
     last = { code, msg, authStatus };
     await new Promise(r => setTimeout(r, intervalSec * 1000));
   }
-  // 超时未拿到 token - 输出状态（前端可继续触发 check）
-  // 等待扫码是正常流程（前端每 15s 轮询触发），exit 0 避免 GA job 变红；
-  // 只有 101269 凭证错误才需要失败（前端/用户需重新 get-code）
+  // Timed out without a token - output state (frontend may trigger check again)
+  // Waiting for the QR scan is normal (frontend polls every 15s); exit 0 keeps CI green.
+  // Only 101269 credential errors should fail (frontend/user must re-run get-code).
   log(JSON.stringify({ ok: false, error: 'timeout', last }));
   process.exit(last && last.code === 101269 ? 1 : 0);
 }
@@ -121,7 +119,7 @@ const cmd = process.argv[2] || 'status';
   if (cmd === 'get-code') await getCode();
   else if (cmd === 'check') {
     const ti = process.argv.indexOf('--timeout');
-    // 默认 120 秒，覆盖用户扫码+确认时间；前端每 60s 再触发一次兜底
+    // Default 120s to cover scan+confirm; frontend retriggers every 60s as fallback
     const ts = ti > 0 ? parseInt(process.argv[ti + 1]) : 120;
     await check(ts);
   }
