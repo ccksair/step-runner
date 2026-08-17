@@ -251,11 +251,13 @@ def main():
         if run_la:
             la_code, la_status, la_msg, la_count, la_coupons = claim_la(la_token)
             la_res = {"code": la_code, "status": la_status, "msg": la_msg, "count": la_count, "coupons": la_coupons}
-            # Anti-overwrite: 1014 (already claimed) returns no coupon list, inherit earlier
+            # Anti-overwrite: 1014 (already claimed) returns no coupon list, inherit
+            # earlier successful list (chain-safe: also works when the stored code
+            # was already overwritten to 1014 by a previous run).
             if la_code == 1014 and not la_coupons:
                 _prev = result.get(username) or {}
                 _prev_la = _prev.get("la") or {}
-                if _prev.get("date") == today and _prev_la.get("code") == 200 and _prev_la.get("coupons"):
+                if _prev.get("date") == today and _prev_la.get("coupons"):
                     la_res["coupons"] = _prev_la["coupons"]
                     la_res["count"] = _prev_la.get("count", len(_prev_la["coupons"]))
                     la_res["msg"] = f"{la_msg} (list kept from {_prev.get('time')})"
