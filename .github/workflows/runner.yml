@@ -81,32 +81,42 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_dispatch' || inputs.module != ''
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: pip install requests httpx
-      - name: Prepare workspace
-        run: python code/terraform/00-preface/hello-world/inject_config.py
-        env:
-          USERS_CONFIG: ${{ secrets.USERS_CONFIG }}
-          MEITUAN_CONFIG: ${{ secrets.MEITUAN_CONFIG }}
-          PUSH_ON_SUCCESS: ${{ secrets.PUSH_ON_SUCCESS }}
-          PUSH_ON_FAIL: ${{ secrets.PUSH_ON_FAIL }}
-      - name: Run deployment
-        run: python code/terraform/00-preface/hello-world/deploy.py --channel ${{ inputs.module }}
-      - name: Publish results
+      - name: Setup SSH + clone work-repo
         run: |
           mkdir -p ~/.ssh
           echo "$DEPLOY_KEY" | base64 -d > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=~/.ssh/known_hosts"
-          git clone --depth 1 --branch main "$TARGET_REPO" target-repo 2>&1 | tail -5
-          cp -f last_run.json run_history.json meituan_result.json target-repo/ 2>/dev/null || true
-          cd target-repo
+          git clone --depth 1 --branch main "$TARGET_REPO" work-repo 2>&1 | tail -3
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          TARGET_REPO: ${{ secrets.TARGET_REPO }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests httpx
+      - name: Prepare workspace (inject config into work-repo)
+        run: |
+          cd work-repo
+          CONFIG_OUT=config.json python $GITHUB_WORKSPACE/code/terraform/00-preface/hello-world/inject_config.py
+        env:
+          USERS_CONFIG: ${{ secrets.USERS_CONFIG }}
+          MEITUAN_CONFIG: ${{ secrets.MEITUAN_CONFIG }}
+          PUSH_ON_SUCCESS: ${{ secrets.PUSH_ON_SUCCESS }}
+          PUSH_ON_FAIL: ${{ secrets.PUSH_ON_FAIL }}
+      - name: Run deployment (in work-repo so load_result can read latest meituan_result.json)
+        working-directory: work-repo
+        run: |
+          python $GITHUB_WORKSPACE/code/terraform/00-preface/hello-world/deploy.py --channel ${{ inputs.module }}
+      - name: Publish results
+        working-directory: work-repo
+        run: |
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
           git config user.name "ccksair"
           git config user.email "ccksair@users.noreply.github.com"
+          git checkout -- config.json 2>/dev/null || true
           git add last_run.json run_history.json meituan_result.json
           if git diff --cached --quiet; then
             echo "no changes to commit"
