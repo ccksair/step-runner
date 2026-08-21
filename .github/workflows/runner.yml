@@ -81,6 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name != 'workflow_dispatch' || inputs.module != ''
     steps:
+      - uses: actions/checkout@v4
       - name: Setup SSH + clone work-repo
         run: |
           mkdir -p ~/.ssh
@@ -92,9 +93,6 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           TARGET_REPO: ${{ secrets.TARGET_REPO }}
-      - uses: actions/checkout@v4
-        with:
-          clean: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
