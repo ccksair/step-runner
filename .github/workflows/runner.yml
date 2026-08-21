@@ -82,17 +82,18 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.module != ''
     steps:
       - uses: actions/checkout@v4
-      - name: Setup SSH + clone work-repo
+      - name: Setup SSH + clone work-repo (to /tmp to survive checkout cleanup)
         run: |
           mkdir -p ~/.ssh
           echo "$DEPLOY_KEY" | base64 -d > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=~/.ssh/known_hosts"
-          git clone --depth 1 --branch main "$TARGET_REPO" work-repo 2>&1 | tail -3
+          git clone --depth 1 --branch main "$TARGET_REPO" /tmp/work-repo 2>&1 | tail -3
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           TARGET_REPO: ${{ secrets.TARGET_REPO }}
+      - run: cp -r /tmp/work-repo .
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
