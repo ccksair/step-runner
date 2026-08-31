@@ -78,8 +78,8 @@ async function check(timeoutSec = 120, intervalSec = 5) {
       last = { code: 101269, msg: 'credential error' };
       break;
     }
-    if (j.data && j.data.token) {
-      const token = j.data.token;
+    if (j.data && (j.data.token || j.data.accessToken)) {
+      const token = j.data.token || j.data.accessToken;
       // Write token into config.json (keyed by username, default xing)
       const username = process.env.LA_USERNAME || s.username || 'xing';
       const cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8'));
