@@ -5,8 +5,6 @@ Secrets:
   USERS_CONFIG    - list of users (JSON array)
   STEP_ACCOUNTS   - account config (JSON array)
   MEITUAN_CONFIG  - deployment config (JSON object)
-  PUSH_ON_SUCCESS - push flag
-  PUSH_ON_FAIL    - push flag
 
 Output: config.json in repo root (read by validate.py / deploy.py)
 """
@@ -27,6 +25,19 @@ def _load_env(name):
         return None
 
 
+def _load_work_repo_config():
+    """Load config.json from the work-repo (cloned step-sync) as fallback."""
+    work_repo_config = "config.json"
+    if not os.path.exists(work_repo_config):
+        return None
+    try:
+        with open(work_repo_config, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        print(f"[inject] WARN work-repo config.json invalid JSON: {e}")
+        return None
+
+
 def main():
     cfg = {}
 
@@ -41,6 +52,12 @@ def main():
     mt = _load_env("MEITUAN_CONFIG")
     if mt is not None:
         cfg["meituan"] = mt
+    else:
+        # Fallback: read from work-repo's config.json
+        work_cfg = _load_work_repo_config()
+        if work_cfg and "meituan" in work_cfg:
+            cfg["meituan"] = work_cfg["meituan"]
+            print(f"[inject] WARN MEITUAN_CONFIG empty, fallback to work-repo config")
 
     for k in ("PUSH_ON_SUCCESS", "PUSH_ON_FAIL"):
         v = os.environ.get(k)
