@@ -9,6 +9,9 @@ on:
 jobs:
   compact:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     steps:
       - name: Check last schedule run
         run: |
@@ -35,6 +38,8 @@ jobs:
 
       - name: Trigger compensation
         if: env.MISSED == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "Dispatching compensation run..."
           # 新版 gh 已移除 -d 短参，改用 -f/-F 以嵌套字段构造 JSON body（2026-09-07 修复 compact ~48% 失败）
