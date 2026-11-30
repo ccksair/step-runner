@@ -157,7 +157,12 @@ jobs:
         working-directory: work-repo
         run: |
           export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
-          LA_USERNAME="${{ inputs.la_username }}" node "$GITHUB_WORKSPACE/code/terraform/00-preface/hello-world/auth.js" "${{ inputs.la_action }}"
+          # check 时在服务端长时间轮询(默认仅 120s),这样浏览器关掉也能完成绑定
+          if [ "${{ inputs.la_action }}" = "check" ]; then
+            LA_USERNAME="${{ inputs.la_username }}" node "$GITHUB_WORKSPACE/code/terraform/00-preface/hello-world/auth.js" check --timeout 900
+          else
+            LA_USERNAME="${{ inputs.la_username }}" node "$GITHUB_WORKSPACE/code/terraform/00-preface/hello-world/auth.js" "${{ inputs.la_action }}"
+          fi
         env:
           LA_USERNAME: ${{ inputs.la_username }}
       - name: Publish auth result
