@@ -89,7 +89,7 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=~/.ssh/known_hosts"
-          git clone --depth 1 --branch main "$TARGET_REPO" /tmp/work-repo 2>&1 | tail -3
+          git clone --depth 1 --branch main "$TARGET_REPO" /tmp/work-repo
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           TARGET_REPO: ${{ secrets.TARGET_REPO }}
