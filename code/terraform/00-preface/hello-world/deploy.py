@@ -188,6 +188,35 @@ def main():
     today = _bj.strftime("%Y-%m-%d")
     now_time = _bj.strftime("%H:%M")
 
+    # 时段门控 (2026-12-03): 只在该窗口内领券,避免每小时空跑把当天次数耗掉。
+    _mt_cfg = {}
+    try:
+        if os.path.exists("config.json"):
+            with open("config.json", encoding="utf-8") as _f:
+                _mt_cfg = (json.load(_f) or {}).get("meituan") or {}
+    except Exception:
+        _mt_cfg = {}
+    _ct = str(_mt_cfg.get("claim_time") or "").strip()
+    try:
+        _cw = int(_mt_cfg.get("claim_window") or 30)
+    except (TypeError, ValueError):
+        _cw = 30
+    if _ct and ":" in _ct:
+        try:
+            _th, _tm = _ct.split(":")[:2]
+            _target = int(_th) * 60 + int(_tm)
+            _cur = _bj.hour * 60 + _bj.minute
+            _diff = abs(_cur - _target)
+            if _diff > _cw:
+                print(json.dumps({
+                    "ok": True, "skipped": "outside claim window",
+                    "claim_time": _ct, "claim_window": _cw,
+                    "now": now_time, "diff_min": _diff,
+                }, ensure_ascii=False))
+                return
+        except Exception as _e:
+            print(f"claim window parse failed: {_e}")
+
     # CLI filter: --user <name> only runs one user; --channel la|eds|all filters channels
     user_filter = None
     channel_filter = "all"
