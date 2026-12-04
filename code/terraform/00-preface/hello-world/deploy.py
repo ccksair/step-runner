@@ -235,7 +235,8 @@ def main():
                 _mt_cfg = (json.load(_f) or {}).get("meituan") or {}
     except Exception:
         _mt_cfg = {}
-    _ct = str(_mt_cfg.get("claim_time") or "").strip()
+    # 环境变量优先(便于不改 secret 就调整时段),其次读 config.json
+    _ct = str(os.environ.get("CLAIM_TIME") or _mt_cfg.get("claim_time") or "").strip()
     try:
         _cw = int(_mt_cfg.get("claim_window") or 30)
     except (TypeError, ValueError):
@@ -246,6 +247,7 @@ def main():
             _target = int(_th) * 60 + int(_tm)
             _cur = _bj.hour * 60 + _bj.minute
             _diff = abs(_cur - _target)
+            _diff = min(_diff, 1440 - _diff)  # 跨零点环绕: 23:50 与 00:12 只差 22 分钟
             if _diff > _cw:
                 print(json.dumps({
                     "ok": True, "skipped": "outside claim window",
