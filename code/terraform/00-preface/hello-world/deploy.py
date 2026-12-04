@@ -276,8 +276,21 @@ def main():
                     eds_results.append(rec)
 
         # LA channel
+        # 熔断(2026-12-04): 连续 LA_AUTH_MAX_FAILS 次鉴权失败后不再尝试,
+        # 直到 la_token_updated 变化(用户重新登录换了凭证)才自动恢复。
+        LA_AUTH_MAX_FAILS = 3
+        _prev_u = result.get(username) or {}
+        _cur_sig = str(u.get("la_token_updated") or "")
+        _prev_sig = str(_prev_u.get("la_token_sig") or "")
+        _prev_fails = int(_prev_u.get("la_fail_count") or 0)
+        if _prev_sig and _prev_sig != _cur_sig:
+            _prev_fails = 0  # 凭证已更换,重置计数
+        _new_fails = _prev_fails
         la_res = {"code": None, "status": "skip", "msg": "not triggered", "count": 0}
-        if run_la:
+        if run_la and _prev_fails >= LA_AUTH_MAX_FAILS:
+            la_res = {"code": None, "status": "skip",
+                      "msg": f"auth failed {_prev_fails}x, waiting for re-login"}
+        elif run_la:
             la_code, la_status, la_msg, la_count, la_coupons = claim_la(la_token)
             la_res = {"code": la_code, "status": la_status, "msg": la_msg, "count": la_count, "coupons": la_coupons}
             # Anti-overwrite: 1014 (already claimed) returns no coupon list, inherit
@@ -290,6 +303,11 @@ def main():
                     la_res["coupons"] = _prev_la["coupons"]
                     la_res["count"] = _prev_la.get("count", len(_prev_la["coupons"]))
                     la_res["msg"] = f"{la_msg} (list kept from {_prev.get('time')})"
+            # 熔断计数: 鉴权失败累加; 领到或已领清零; 其余保持
+            if la_status == "fail" and (la_code == 401 or "重新登录" in str(la_msg) or "token" in str(la_msg).lower()):
+                _new_fails = _prev_fails + 1
+            elif la_status in ("ok", "claimed"):
+                _new_fails = 0
 
         # Overall status (only over triggered channels)
         statuses = [r["status"] for r in eds_results] + ([la_res["status"]] if run_la else [])
@@ -297,7 +315,7 @@ def main():
             overall = "fail"
         elif "ok" in statuses:
             overall = "ok"
-        elif statuses:
+        elif any(s != "skip" for s in statuses):
             overall = "claimed"
         else:
             overall = "skip"
@@ -309,6 +327,8 @@ def main():
             "eds": eds_results,
             "la": la_res,
             "overall": overall,
+            "la_fail_count": _new_fails,
+            "la_token_sig": _cur_sig,
         }
 
         # Append run history (reuses validate.py's run_history.json, shown by frontend)
