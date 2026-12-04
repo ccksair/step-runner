@@ -142,6 +142,45 @@ def _fen_to_yuan(v):
         return str(v)
 
 
+# 备用领券通道 (2026-12-04): Tabbit 内置插件「薅羊毛」同款端点。
+# 实测该端点不需要 mtgsig 风控签名(无签名也返回正常业务码),故可在服务端调用。
+TABBIT_AI_SCENE = "5a38dc8b7f17f76b9644b78abb41f0bc"
+TABBIT_ISSUE_PATH = "/fulishemini/couponActivity/sendCouponTabbit"
+
+
+def claim_la_tabbit(la_token):
+    """备用通道: sendCouponTabbit。仅在主通道失败时调用。"""
+    if not la_token:
+        return None, "skip", "no token", 0, []
+    payload = {"token": la_token, "aiScene": TABBIT_AI_SCENE, "version": 2}
+    try:
+        r = httpx.post(LA_BASE + TABBIT_ISSUE_PATH, json=payload, timeout=20,
+                       headers={"User-Agent": UA, "Content-Type": "application/json",
+                                "X-Requested-With": "XMLHttpRequest"})
+        data = r.json()
+        code = data.get("code")
+        if code == 1014:
+            return code, "claimed", "today already claimed (tabbit)", 0, []
+        if code == 200:
+            raw = data.get("data", {}).get("couponList") or []
+            coupons = []
+            for c in raw:
+                try:
+                    coupons.append({
+                        "name": c.get("couponName") or c.get("name") or "",
+                        "discount": _fen_to_yuan(c.get("couponValue")),
+                        "price_limit": _fen_to_yuan(c.get("priceLimit")),
+                        "status": c.get("status"),
+                        "end": c.get("couponEndTime") or c.get("endTime"),
+                    })
+                except Exception:
+                    pass
+            return code, "ok", f"tabbit got {len(coupons)}", len(coupons), coupons
+        return code, "fail", data.get("msg", "unknown"), 0, []
+    except Exception as e:
+        return -1, "fail", str(e), 0, []
+
+
 def claim_la(la_token):
     """LA claim (pure API). Returns (code, status, msg, count, coupons)."""
     if not la_token:
@@ -293,6 +332,14 @@ def main():
         elif run_la:
             la_code, la_status, la_msg, la_count, la_coupons = claim_la(la_token)
             la_res = {"code": la_code, "status": la_status, "msg": la_msg, "count": la_count, "coupons": la_coupons}
+            # 主通道失败时,用 Tabbit 同款端点再试一次(不同 aiScene,可能命中不同活动)
+            if la_status == "fail":
+                _t_code, _t_status, _t_msg, _t_count, _t_coupons = claim_la_tabbit(la_token)
+                if _t_status in ("ok", "claimed"):
+                    la_code, la_status, la_msg = _t_code, _t_status, _t_msg
+                    la_count, la_coupons = _t_count, _t_coupons
+                    la_res = {"code": la_code, "status": la_status, "msg": _t_msg + " [fallback:tabbit]",
+                              "count": la_count, "coupons": la_coupons}
             # Anti-overwrite: 1014 (already claimed) returns no coupon list, inherit
             # earlier successful list (chain-safe: also works when the stored code
             # was already overwritten to 1014 by a previous run).
